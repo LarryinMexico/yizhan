@@ -3,3 +3,7 @@
 .env.*
 __pycache__/
 .venv/
+!.env.example
+.pytest_cache/
+.ruff_cache/
+dist/

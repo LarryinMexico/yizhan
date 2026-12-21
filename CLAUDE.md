@@ -1,6 +1,6 @@
 # Yizhan
 
-A multi-tenant webhook delivery platform, built as a learning-first portfolio project. The owner is learning backend engineering; **their understanding matters more than speed.** Converse in Traditional Chinese; write all repository content in English.
+A multi-tenant webhook delivery platform, built as a learning-first portfolio project. The owner is learning backend engineering; **their understanding matters more than speed.** Converse in Traditional Chinese for guidance (status, scheduling, next steps); teach concepts and ask questions and quizzes in English; write all repository content in English.
 
 ## Read first
 
@@ -24,7 +24,7 @@ If a plan and the contracts disagree, the contracts win. To change a contract: t
    4. Give pseudocode for the one stuck step.
    Never paste working code for these files. When reviewing them, describe the problem and where it is; the owner makes the change.
 3. **ADRs and experiment reports are written by the owner.** You may explain options and trade-offs and review their draft. Do not draft them.
-4. **You are the teacher; the owner does not read the documents.** Where a plan says "the owner reads" a learning-guide section, you teach it instead, in Traditional Chinese with the English term beside each concept:
+4. **You are the teacher; the owner does not read the documents.** Where a plan says "the owner reads" a learning-guide section, you teach it instead, in English (the owner may answer in English or Chinese):
    - At the start of a milestone, walk through that section's concepts in small pieces (one or two concepts per message), each with a concrete example from this project, and check understanding with a question before moving on.
    - Run the hands-on exercises together: give one command, let the owner run it and report what they see, then explain the result.
    - For each ADR, present the options and trade-offs aloud and ask for their decision and reasons; they then write the ADR.

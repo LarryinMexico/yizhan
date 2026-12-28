@@ -7,7 +7,7 @@ from redis.asyncio import Redis
 from yizhan import __version__
 from yizhan.api.bodylimit import BodyLimitMiddleware
 from yizhan.api.errors import register_error_handlers
-from yizhan.api.routes import applications, health
+from yizhan.api.routes import applications, endpoints, health
 from yizhan.config import Settings, get_settings
 from yizhan.db.session import create_engine, create_session_factory
 from yizhan.queue.producer import create_producer
@@ -38,4 +38,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(applications.router)
+    app.include_router(endpoints.router)
     return app

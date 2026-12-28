@@ -5,6 +5,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import uvicorn
 from alembic import command
 from alembic.config import Config
 from redis.asyncio import Redis
@@ -19,6 +20,8 @@ from yizhan.api.main import create_app
 from yizhan.config import Settings
 from yizhan.db.models import Base
 from yizhan.queue.topics import ensure_topics
+
+from .support.receiver import Receiver, create_receiver
 
 # Same images as compose.yaml, so tests run against what we deploy.
 POSTGRES_IMAGE = "postgres:17.12-alpine"
@@ -138,3 +141,34 @@ async def redis_client(settings: Settings) -> AsyncIterator[Redis]:
     redis = Redis.from_url(settings.redis_url)
     yield redis
     await redis.aclose()
+
+
+class RunningReceiver(Receiver):
+    base_url: str
+
+    def url(self, name: str) -> str:
+        return f"{self.base_url}/hook/{name}"
+
+
+@pytest.fixture
+async def receiver() -> AsyncIterator[RunningReceiver]:
+    """The mock receiver on a real local port."""
+    state = RunningReceiver()
+    port = free_port()
+    state.base_url = f"http://127.0.0.1:{port}"
+    server = uvicorn.Server(
+        uvicorn.Config(
+            create_receiver(state),
+            host="127.0.0.1",
+            port=port,
+            log_level="critical",
+            lifespan="off",
+            timeout_graceful_shutdown=0,  # do not wait for requests that are meant to hang
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    while not server.started:  # noqa: ASYNC110  (uvicorn offers no event)
+        await asyncio.sleep(0.01)
+    yield state
+    server.should_exit = True
+    await task

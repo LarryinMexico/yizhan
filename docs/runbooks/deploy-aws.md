@@ -14,9 +14,12 @@ Checked on 2026-12-28.
 | Item | Price | Source | Confidence |
 |---|---|---|---|
 | Public IPv4 address (in use or idle) | $0.005/hour, about $3.65/month | [VPC pricing](https://aws.amazon.com/vpc/pricing/) | official page |
-| `t4g.small` (2 GB), us-east-1, on demand | $0.0168/hour, about $12.26/month | third-party price lists | **confirm on [EC2 pricing](https://aws.amazon.com/ec2/pricing/on-demand/)** |
-| `t4g.medium` (4 GB), same | $0.0336/hour, about $24.53/month | third-party price lists | **confirm** |
-| 30 GB gp3 volume | about $2.40/month at $0.08/GB-month | region not stated | **confirm on [EBS pricing](https://aws.amazon.com/ebs/pricing/)** |
+| `t4g.small` (2 GB), us-east-1, on demand | $0.0168/hour, about $12.26/month | [AWS price data](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/US%20East%20(N.%20Virginia)/Linux/index.json) | AWS data file behind the pricing page |
+| `t4g.medium` (4 GB), same | $0.0336/hour, about $24.53/month | same file | same |
+| 30 GB gp3 volume, us-east-1 | $0.08/GB-month, about $2.40/month | [AWS price data](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ebs.json) | same |
+
+Prices differ by region; recheck on the [EC2](https://aws.amazon.com/ec2/pricing/on-demand/) and
+[EBS](https://aws.amazon.com/ebs/pricing/) pricing pages on the day you launch.
 
 That is about **$18/month** on `t4g.small`, or $31 on `t4g.medium`, plus data transfer and,
 for `t4g`, extra CPU credits if the CPU stays busy (instances start in Unlimited mode).

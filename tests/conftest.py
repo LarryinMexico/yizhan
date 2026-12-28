@@ -1,10 +1,14 @@
 import asyncio
 import socket
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
 from redis.asyncio import Redis
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
@@ -13,6 +17,7 @@ from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from yizhan.api.main import create_app
 from yizhan.config import Settings
+from yizhan.db.models import Base
 from yizhan.queue.topics import ensure_topics
 
 # Same images as compose.yaml, so tests run against what we deploy.
@@ -27,12 +32,20 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+def alembic_config(database_url: str) -> Config:
+    config = Config(Path(__file__).resolve().parents[1] / "alembic.ini")
+    config.set_main_option("sqlalchemy.url", database_url)
+    return config
+
+
 @pytest.fixture(scope="session")
 def postgres_url() -> Iterator[str]:
     with PostgresContainer(
         POSTGRES_IMAGE, username="yizhan", password="yizhan", dbname="yizhan", driver="asyncpg"
     ) as container:
-        yield container.get_connection_url()
+        url = container.get_connection_url()
+        command.upgrade(alembic_config(url), "head")  # migrate once per test session
+        yield url
 
 
 @pytest.fixture(scope="session")
@@ -73,7 +86,23 @@ def kafka_bootstrap() -> Iterator[str]:
 
 
 @pytest.fixture
-def settings(postgres_url: str, kafka_bootstrap: str, redis_url: str) -> Settings:
+async def clean_state(postgres_url: str, redis_url: str) -> None:
+    """Every test starts with empty tables and an empty Redis."""
+    tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
+    engine = create_async_engine(postgres_url)
+    async with engine.begin() as connection:
+        await connection.execute(text(f"TRUNCATE {tables} CASCADE"))
+    await engine.dispose()
+
+    redis = Redis.from_url(redis_url)
+    await redis.flushdb()
+    await redis.aclose()
+
+
+@pytest.fixture
+def settings(
+    postgres_url: str, kafka_bootstrap: str, redis_url: str, clean_state: None
+) -> Settings:
     return Settings(
         database_url=postgres_url,
         kafka_bootstrap_servers=kafka_bootstrap,
@@ -107,6 +136,5 @@ async def db_session(settings: Settings) -> AsyncIterator[AsyncSession]:
 @pytest.fixture
 async def redis_client(settings: Settings) -> AsyncIterator[Redis]:
     redis = Redis.from_url(settings.redis_url)
-    await redis.flushdb()  # per-test cleanup
     yield redis
     await redis.aclose()

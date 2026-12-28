@@ -15,6 +15,9 @@ RUN uv sync --frozen --no-dev --no-editable
 FROM python:3.13.18-slim-bookworm
 RUN useradd --system --uid 10001 --no-create-home yizhan
 COPY --from=builder /app/.venv /app/.venv
+WORKDIR /app
+COPY alembic.ini ./
+COPY migrations ./migrations
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER yizhan
 EXPOSE 8000

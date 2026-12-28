@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from yizhan.api.auth import CurrentApplication, Session
 from yizhan.api.errors import not_found
 from yizhan.api.pagination import paginate
+from yizhan.api.ratelimit import limit_message
 from yizhan.api.schemas import (
     DeliveryRef,
     MessageAccepted,
@@ -65,6 +66,11 @@ async def create_message(
 ) -> MessageAccepted:
     """Store the message and one delivery per subscribed endpoint in one transaction,
     then publish one Kafka record per delivery."""
+    await limit_message(
+        request.app.state.redis,
+        application,
+        request.app.state.settings.rate_limit_messages_per_minute,
+    )
     # ON CONFLICT lets the unique index decide, so two concurrent requests with the same
     # key cannot both insert. The second waits for the first to commit, then gets no row.
     message = await session.scalar(

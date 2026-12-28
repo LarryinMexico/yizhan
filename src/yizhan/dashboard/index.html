@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yizhan deliveries</title>
+  <link rel="stylesheet" href="/dashboard/dashboard.css">
+</head>
+<body>
+  <h1>Deliveries</h1>
+
+  <form id="key-form">
+    <label>API key <input id="key" type="password" autocomplete="off" required></label>
+    <button type="submit">Load</button>
+    <label>Status
+      <select id="status">
+        <option value="">all</option>
+        <option value="pending">pending</option>
+        <option value="succeeded">succeeded</option>
+        <option value="failed">failed</option>
+      </select>
+    </label>
+  </form>
+
+  <p id="notice" role="status"></p>
+
+  <table>
+    <thead>
+      <tr><th>Delivery</th><th>Status</th><th>Endpoint</th><th>Attempts</th><th>Created</th><th></th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <button id="more" type="button" hidden>Load more</button>
+
+  <script src="/dashboard/dashboard.js" defer></script>
+</body>
+</html>

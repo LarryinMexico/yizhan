@@ -1,8 +1,11 @@
 from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from typing import Annotated
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, NoDecode
+
+Network = IPv4Network | IPv6Network
 
 
 class Settings(BaseSettings):
@@ -27,12 +30,21 @@ class Settings(BaseSettings):
     rate_limit_messages_per_minute: int = 600
     rate_limit_signups_per_hour: int = 5
     max_payload_bytes: int = 262144
+    # Our own reverse proxies: only they may say who the client is (contracts section 11).
+    trusted_proxy_cidrs: Annotated[tuple[Network, ...], NoDecode] = ()
 
     @field_validator("retry_schedule_seconds", mode="before")
     @classmethod
     def _parse_schedule(cls, value: object) -> object:
         if isinstance(value, str):
             return tuple(int(part) for part in value.split(",") if part.strip())
+        return value
+
+    @field_validator("trusted_proxy_cidrs", mode="before")
+    @classmethod
+    def _parse_networks(cls, value: object) -> object:
+        if isinstance(value, str):
+            return tuple(ip_network(part.strip()) for part in value.split(",") if part.strip())
         return value
 
     @property

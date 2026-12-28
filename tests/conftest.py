@@ -1,5 +1,6 @@
 import asyncio
 import socket
+import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
@@ -13,7 +14,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
-from testcontainers.core.container import DockerContainer
+from testcontainers.core.config import testcontainers_config
+from testcontainers.core.container import DockerContainer, Reaper
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from yizhan.api.main import create_app
@@ -42,7 +44,26 @@ def alembic_config(database_url: str) -> Config:
 
 
 @pytest.fixture(scope="session")
-def postgres_url() -> Iterator[str]:
+def reaper() -> None:
+    """Start Testcontainers' cleanup container (Ryuk) up front, and retry.
+
+    On Docker Desktop its port is sometimes not published yet when the library asks for
+    it, which failed about one run in three with "port 8080 is not available".
+    """
+    if testcontainers_config.ryuk_disabled:
+        return
+    for _ in range(5):
+        try:
+            Reaper.get_instance()
+            return
+        except ConnectionError:
+            Reaper.delete_instance()
+            time.sleep(1)
+    Reaper.get_instance()  # still failing: let the error show
+
+
+@pytest.fixture(scope="session")
+def postgres_url(reaper: None) -> Iterator[str]:
     with PostgresContainer(
         POSTGRES_IMAGE, username="yizhan", password="yizhan", dbname="yizhan", driver="asyncpg"
     ) as container:
@@ -52,14 +73,14 @@ def postgres_url() -> Iterator[str]:
 
 
 @pytest.fixture(scope="session")
-def redis_url() -> Iterator[str]:
+def redis_url(reaper: None) -> Iterator[str]:
     with RedisContainer(REDIS_IMAGE) as container:
         host = container.get_container_host_ip()
         yield f"redis://{host}:{container.get_exposed_port(6379)}/0"
 
 
 @pytest.fixture(scope="session")
-def kafka_bootstrap() -> Iterator[str]:
+def kafka_bootstrap(reaper: None) -> Iterator[str]:
     """A single-node KRaft broker whose advertised address is the mapped host port."""
     port = free_port()
     broker = (

@@ -2,28 +2,12 @@
 
 Ideas that are out of scope for the current milestone.
 
-## Contract questions for the owner
+## Contract changes without an ADR
 
-Places where `docs/design/contracts.md` is silent or wrong. The code does what is noted
-here; the contracts were not edited. Decide each, then update the contracts.
-
-1. **§7 is wrong about `is_global`.** In Python 3.13 it is `True` for multicast
-   (`224.0.0.1`, `ff02::1`), site-local (`fec0::1`) and NAT64 (`64:ff9b::a00:1`)
-   addresses. The code also rejects multicast, reserved and site-local ones.
-2. **§1 omits `TRUSTED_PROXY_CIDRS`**, which §11 relies on. Added to `Settings` and
-   `.env.example`.
-3. **§3 lists no code for 405, 500 or other framework errors.** The code uses
-   `method_not_allowed`, `internal_error` and `bad_request`.
-4. **§4 `malformed_record` dead letters** have no delivery, message or endpoint ID. Those
-   fields are optional and `null` then, and such a record has no key.
-5. **§3 does not give the shape of `GET /v1/endpoints`.** It returns `{"data": [...]}`,
-   not paginated.
-6. **§3 lists only `GET /dashboard`.** Its script and style are served from
-   `/dashboard/dashboard.js` and `/dashboard/dashboard.css`.
-7. **§11 does not say what counts.** A repeated idempotent request counts against the
-   limits; a request that fails validation does not count against the message limits.
-8. **Plan task 4.3 expects `version` in `/healthz`**, which §3 fixes as `{"status":"ok"}`.
-   The version is in `/openapi.json` (`info.version`).
+On 2026-12-28 the owner had the open contract questions settled directly in
+`contracts.md` (sections 1, 3, 4, 7 and 11) and in phase 1 tasks 4.1 and 4.3, without
+ADRs. The one behaviour decision: a repeated idempotent request counts against the rate
+limit and the daily quota.
 
 ## Owner work left in phase 1
 

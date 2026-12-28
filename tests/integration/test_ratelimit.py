@@ -125,3 +125,27 @@ async def test_fails_open_when_redis_down(
             assert await signups(client, None, None) == [201, 201]
 
     assert "rate limiter unavailable" in caplog.text
+
+
+async def test_repeated_idempotent_request_counts(settings: Settings, db_session: AsyncSession):
+    settings.rate_limit_messages_per_minute = 2
+    _, auth = await make_tenant(db_session)
+    headers = {**auth, "Idempotency-Key": "order-1"}
+
+    async with client_for(settings) as client:
+        statuses = [
+            (await client.post("/v1/messages", json=MESSAGE, headers=headers)).status_code
+            for _ in range(3)
+        ]
+
+    assert statuses == [202, 200, 429]
+
+
+async def test_invalid_request_does_not_count(settings: Settings, db_session: AsyncSession):
+    settings.rate_limit_messages_per_minute = 1
+    _, auth = await make_tenant(db_session)
+
+    async with client_for(settings) as client:
+        invalid = await client.post("/v1/messages", json={"event_type": "no"}, headers=auth)
+        assert invalid.status_code == 422
+        assert await post_messages(client, auth, 1) == [202]

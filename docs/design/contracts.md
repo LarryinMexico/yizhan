@@ -25,6 +25,7 @@ Spec: `docs/superpowers/specs/2026-11-12-webhook-delivery-platform-design.md`
 | `RATE_LIMIT_MESSAGES_PER_MINUTE` | `600` | Per application, on `POST /v1/messages`. |
 | `RATE_LIMIT_SIGNUPS_PER_HOUR` | `5` | Per client IP, on `POST /v1/applications`. |
 | `MAX_PAYLOAD_BYTES` | `262144` | Request body limit (256 KB). |
+| `TRUSTED_PROXY_CIDRS` | empty | Comma-separated networks of our own reverse proxies, whose `X-Forwarded-For` is believed (section 11). |
 
 `MAX_ATTEMPTS` is derived: `len(RETRY_SCHEDULE_SECONDS) + 1` (8 by default).
 
@@ -130,11 +131,15 @@ Every error response has this body, and no other shape:
 |---|---|---|
 | 401 | `unauthorized` | Missing, malformed, unknown, or revoked key |
 | 404 | `not_found` | Resource does not exist or belongs to another application |
+| 405 | `method_not_allowed` | The path exists but not with this method |
 | 409 | `conflict` | Replay requested for a delivery that is still `pending` |
 | 413 | `payload_too_large` | Body exceeds `MAX_PAYLOAD_BYTES` |
 | 422 | `validation_error` | Invalid body, invalid URL, limit exceeded (`endpoint_limit`) |
 | 429 | `rate_limited` | Rate or daily limit hit; includes `Retry-After` seconds header |
 | 503 | `unavailable` | A required dependency is down |
+| 500 | `internal_error` | Unexpected server error. The message carries no details. |
+
+Any other error raised by the framework uses the code `bad_request`.
 
 A resource owned by another application is always reported as 404, never 403, so IDs cannot be probed.
 
@@ -146,7 +151,7 @@ A resource owned by another application is always reported as 404, never 403, so
 | `GET /readyz` | no | `200` when PostgreSQL, Kafka, and Redis all answer; otherwise `503` with a per-dependency map. |
 | `POST /v1/applications` | no | Body `{"name": str}`. Creates an application and its first key. `201 {"id", "name", "api_key"}`. The key is shown only here. Rate limited per IP. |
 | `POST /v1/endpoints` | yes | Body `{"url": str, "description"?: str, "event_types"?: [str]}`. Validates the URL (section 7). `201` with the endpoint including `secret`. The secret is shown only here. |
-| `GET /v1/endpoints` | yes | Lists non-deleted endpoints, without secrets. |
+| `GET /v1/endpoints` | yes | `{"data": [...]}`: all non-deleted endpoints, without secrets. Not paginated; `endpoint_limit` bounds the size. |
 | `GET /v1/endpoints/{id}` | yes | One endpoint, without secret. |
 | `PATCH /v1/endpoints/{id}` | yes | Any of `url`, `description`, `event_types`, `disabled`. |
 | `DELETE /v1/endpoints/{id}` | yes | Soft delete (`deleted_at = now()`). `204`. |
@@ -157,6 +162,7 @@ A resource owned by another application is always reported as 404, never 403, so
 | `GET /v1/deliveries/{id}` | yes | The delivery and all its attempts, ordered by `attempt_no`. |
 | `POST /v1/deliveries/{id}/replay` | yes | See below. |
 | `GET /dashboard` | no | Static page; the user pastes an API key, which stays in the browser's `sessionStorage`. |
+| `GET /dashboard/dashboard.js`, `GET /dashboard/dashboard.css` | no | The page's script and style. Separate files, so its Content-Security-Policy needs no `unsafe-inline`. |
 
 **Pagination.** Query `limit` (1–100, default 50) and `before` (an item ID). Results are ordered by `(created_at DESC, id DESC)`; `before` returns items strictly after that item in this order (keyset pagination, not `OFFSET`). Response: `{"data": [...], "next_before": "<id>" | null}`.
 
@@ -222,6 +228,8 @@ Record value on `deliveries.dlq`:
 {"delivery_id": "uuid", "message_id": "uuid", "endpoint_id": "uuid",
  "reason": "attempts_exhausted" | "malformed_record", "detail": "string", "at": "timestamp"}
 ```
+
+A malformed record cannot be attributed to a delivery: for `malformed_record` the three IDs are `null` and the DLQ record has no key.
 
 Producer settings: `acks=all`, idempotence enabled. Consumer settings: group `delivery-workers`, auto-commit **disabled**, `auto_offset_reset=earliest`.
 
@@ -297,7 +305,7 @@ At creation and update time (`validate_endpoint_url`):
 
 At delivery time (every attempt):
 
-- Resolve the host. If **any** resolved address fails `ipaddress.ip_address(a).is_global` (this covers private, loopback, link-local including `169.254.169.254`, multicast, reserved, and IPv4-mapped IPv6), the attempt fails with `blocked_address` and nothing is sent.
+- Resolve the host. An address is allowed only if `ip = ipaddress.ip_address(a)` satisfies `ip.is_global` and is not multicast, reserved, or (IPv6) site-local. `is_global` alone is not enough: it covers private, loopback, link-local (including `169.254.169.254`) and IPv4-mapped private addresses, but is `True` for multicast (`224.0.0.1`, `ff02::1`), site-local (`fec0::1`) and NAT64 (`64:ff9b::a00:1`, which is reserved) addresses. If **any** resolved address is not allowed, the attempt fails with `blocked_address` and nothing is sent.
 - The connection must go to an address that was vetted. Resolving once to check and again to connect is a DNS-rebinding hole and is not acceptable. Implement this in the transport or network-backend layer so the vetted address is the one connected to, while TLS still verifies the certificate against the original host name.
 - Redirects are disabled.
 
@@ -372,8 +380,9 @@ def next_delay(attempt_no: int, *, schedule: Sequence[float] = DEFAULT_SCHEDULE,
 
 - `POST /v1/messages`: fixed window per application, `RATE_LIMIT_MESSAGES_PER_MINUTE`. Key `rl:msg:{application_id}:{unix_minute}`, `INCR` then `EXPIRE 120` on first increment.
 - Daily quota per application: key `quota:msg:{application_id}:{yyyymmdd}` against `applications.daily_message_limit`.
-- `POST /v1/applications`: fixed window per client IP, `RATE_LIMIT_SIGNUPS_PER_HOUR`. The client IP is the direct peer address, unless that peer is inside `TRUSTED_PROXY_CIDRS` (default empty; set to the Caddy container network in production), in which case it is the left-most address in `X-Forwarded-For`.
+- `POST /v1/applications`: fixed window per client IP, `RATE_LIMIT_SIGNUPS_PER_HOUR`. The client IP is the direct peer address, unless that peer is inside `TRUSTED_PROXY_CIDRS` (default empty; set to the Caddy container network in production), in which case it is the left-most address in `X-Forwarded-For`. The left-most value is only trustworthy because Caddy discards any `X-Forwarded-For` sent by the client; a proxy that appends to it would let clients choose their address.
 - Endpoint count per application is checked against `applications.endpoint_limit` in PostgreSQL.
+- What counts: every authenticated, valid request, including one that repeats an `Idempotency-Key` and creates nothing (it still costs a database query). Requests rejected by authentication or validation are not counted.
 - If Redis is unreachable the limiter **fails open** (allows the request) and logs a warning: availability of the core path matters more than strict limiting.
 
 ## 12. Ownership of files

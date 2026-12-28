@@ -3,6 +3,7 @@
 
 import logging
 
+from aiokafka.errors import KafkaError
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -69,6 +70,7 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ApiError, _api_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(HTTPException, _http_error)
-    for unavailable in (OperationalError, InterfaceError, OSError):
+    # TimeoutError is a subclass of OSError.
+    for unavailable in (OperationalError, InterfaceError, KafkaError, OSError):
         app.add_exception_handler(unavailable, _unavailable)
     app.add_exception_handler(Exception, _internal_error)

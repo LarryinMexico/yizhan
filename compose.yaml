@@ -7,6 +7,13 @@ x-app: &app
     DATABASE_URL: postgresql+asyncpg://yizhan:yizhan@postgres:5432/yizhan
     KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     REDIS_URL: redis://redis:6379/0
+    # Local development only: lets endpoints point at the mock receiver.
+    ALLOW_INSECURE_ENDPOINTS: ${ALLOW_INSECURE_ENDPOINTS:-true}
+    DELIVERY_TIMEOUT_SECONDS: ${DELIVERY_TIMEOUT_SECONDS:-10}
+    RETRY_SCHEDULE_SECONDS: ${RETRY_SCHEDULE_SECONDS:-10,60,300,1800,7200,21600,43200}
+    RETRY_JITTER: ${RETRY_JITTER:-0.2}
+    WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-50}
+    WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-20}
 
 services:
   postgres:
@@ -87,6 +94,29 @@ services:
       migrate: {condition: service_completed_successfully}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "yizhan.delivery.worker"]
+    profiles: ["worker"]  # OWNER: delete this line once worker.py is written
+    restart: on-failure
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      kafka-init: {condition: service_completed_successfully}
+      migrate: {condition: service_completed_successfully}
+
+  mock-receiver:
+    <<: *app
+    command: ["uvicorn", "receiver:app", "--app-dir", "/support", "--host", "0.0.0.0", "--port", "9000"]
+    profiles: ["dev"]
+    ports: ["${RECEIVER_PORT:-9000}:9000"]
+    volumes: ["./tests/support:/support:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9000/_received/health', timeout=2)"]
       interval: 5s
       timeout: 3s
       retries: 10

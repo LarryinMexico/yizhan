@@ -1,10 +1,12 @@
 import asyncio
 import socket
+import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import httpx
 import pytest
+import uvicorn
 from alembic import command
 from alembic.config import Config
 from redis.asyncio import Redis
@@ -12,13 +14,16 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.community.redis import RedisContainer
-from testcontainers.core.container import DockerContainer
+from testcontainers.core.config import testcontainers_config
+from testcontainers.core.container import DockerContainer, Reaper
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from yizhan.api.main import create_app
 from yizhan.config import Settings
 from yizhan.db.models import Base
 from yizhan.queue.topics import ensure_topics
+
+from .support.receiver import Receiver, create_receiver
 
 # Same images as compose.yaml, so tests run against what we deploy.
 POSTGRES_IMAGE = "postgres:17.12-alpine"
@@ -39,7 +44,26 @@ def alembic_config(database_url: str) -> Config:
 
 
 @pytest.fixture(scope="session")
-def postgres_url() -> Iterator[str]:
+def reaper() -> None:
+    """Start Testcontainers' cleanup container (Ryuk) up front, and retry.
+
+    On Docker Desktop its port is sometimes not published yet when the library asks for
+    it, which failed about one run in three with "port 8080 is not available".
+    """
+    if testcontainers_config.ryuk_disabled:
+        return
+    for _ in range(5):
+        try:
+            Reaper.get_instance()
+            return
+        except ConnectionError:
+            Reaper.delete_instance()
+            time.sleep(1)
+    Reaper.get_instance()  # still failing: let the error show
+
+
+@pytest.fixture(scope="session")
+def postgres_url(reaper: None) -> Iterator[str]:
     with PostgresContainer(
         POSTGRES_IMAGE, username="yizhan", password="yizhan", dbname="yizhan", driver="asyncpg"
     ) as container:
@@ -49,14 +73,14 @@ def postgres_url() -> Iterator[str]:
 
 
 @pytest.fixture(scope="session")
-def redis_url() -> Iterator[str]:
+def redis_url(reaper: None) -> Iterator[str]:
     with RedisContainer(REDIS_IMAGE) as container:
         host = container.get_container_host_ip()
         yield f"redis://{host}:{container.get_exposed_port(6379)}/0"
 
 
 @pytest.fixture(scope="session")
-def kafka_bootstrap() -> Iterator[str]:
+def kafka_bootstrap(reaper: None) -> Iterator[str]:
     """A single-node KRaft broker whose advertised address is the mapped host port."""
     port = free_port()
     broker = (
@@ -138,3 +162,34 @@ async def redis_client(settings: Settings) -> AsyncIterator[Redis]:
     redis = Redis.from_url(settings.redis_url)
     yield redis
     await redis.aclose()
+
+
+class RunningReceiver(Receiver):
+    base_url: str
+
+    def url(self, name: str) -> str:
+        return f"{self.base_url}/hook/{name}"
+
+
+@pytest.fixture
+async def receiver() -> AsyncIterator[RunningReceiver]:
+    """The mock receiver on a real local port."""
+    state = RunningReceiver()
+    port = free_port()
+    state.base_url = f"http://127.0.0.1:{port}"
+    server = uvicorn.Server(
+        uvicorn.Config(
+            create_receiver(state),
+            host="127.0.0.1",
+            port=port,
+            log_level="critical",
+            lifespan="off",
+            timeout_graceful_shutdown=0,  # do not wait for requests that are meant to hang
+        )
+    )
+    task = asyncio.create_task(server.serve())
+    while not server.started:  # noqa: ASYNC110  (uvicorn offers no event)
+        await asyncio.sleep(0.01)
+    yield state
+    server.should_exit = True
+    await task

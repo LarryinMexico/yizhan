@@ -1,0 +1,13 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { max-width: 70rem; margin: 2rem auto; padding: 0 1rem; }
+form { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #8884; }
+td.id, td.endpoint { font-family: ui-monospace, monospace; font-size: 0.85rem; }
+td.endpoint { overflow-wrap: anywhere; }
+button.link { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; color: inherit; }
+.succeeded { color: #1a7f37; }
+.failed { color: #cf222e; }
+.pending { color: #9a6700; }
+tr.details td { background: #8881; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.2rem 0 0.6rem; }

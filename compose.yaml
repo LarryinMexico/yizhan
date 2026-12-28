@@ -14,6 +14,11 @@ x-app: &app
     RETRY_JITTER: ${RETRY_JITTER:-0.2}
     WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-50}
     WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-20}
+    SCHEDULER_INTERVAL_SECONDS: ${SCHEDULER_INTERVAL_SECONDS:-1}
+    SCHEDULER_BATCH_SIZE: ${SCHEDULER_BATCH_SIZE:-100}
+    RATE_LIMIT_MESSAGES_PER_MINUTE: ${RATE_LIMIT_MESSAGES_PER_MINUTE:-600}
+    RATE_LIMIT_SIGNUPS_PER_HOUR: ${RATE_LIMIT_SIGNUPS_PER_HOUR:-5}
+    TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
 
 services:
   postgres:
@@ -102,6 +107,16 @@ services:
     <<: *app
     command: ["python", "-m", "yizhan.delivery.worker"]
     profiles: ["worker"]  # OWNER: delete this line once worker.py is written
+    restart: on-failure
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      kafka-init: {condition: service_completed_successfully}
+      migrate: {condition: service_completed_successfully}
+
+  scheduler:
+    <<: *app
+    command: ["python", "-m", "yizhan.scheduler.main"]
     restart: on-failure
     depends_on:
       postgres: {condition: service_healthy}

@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 import uvicorn
+from aiokafka import AIOKafkaProducer
 from alembic import command
 from alembic.config import Config
 from redis.asyncio import Redis
@@ -21,6 +22,7 @@ from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 from yizhan.api.main import create_app
 from yizhan.config import Settings
 from yizhan.db.models import Base
+from yizhan.queue.producer import create_producer
 from yizhan.queue.topics import ensure_topics
 
 from .support.receiver import Receiver, create_receiver
@@ -155,6 +157,14 @@ async def db_session(settings: Settings) -> AsyncIterator[AsyncSession]:
     async with async_sessionmaker(engine, expire_on_commit=False)() as session:
         yield session
     await engine.dispose()
+
+
+@pytest.fixture
+async def producer(settings: Settings) -> AsyncIterator[AIOKafkaProducer]:
+    producer = create_producer(settings.kafka_bootstrap_servers)
+    await producer.start()
+    yield producer
+    await producer.stop()
 
 
 @pytest.fixture

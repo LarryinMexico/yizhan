@@ -5,7 +5,8 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from yizhan.db.models import Application, Attempt, Delivery, Endpoint, Message
+from yizhan.api.auth import generate_api_key
+from yizhan.db.models import ApiKey, Application, Attempt, Delivery, Endpoint, Message
 
 
 async def _save(session: AsyncSession, row: Any) -> Any:
@@ -16,6 +17,23 @@ async def _save(session: AsyncSession, row: Any) -> Any:
 
 async def make_application(session: AsyncSession, **fields: Any) -> Application:
     return await _save(session, Application(**{"name": "test app", **fields}))
+
+
+async def make_api_key(session: AsyncSession, application: Application, **fields: Any) -> str:
+    """Store a key for the application and return the clear-text value a client would send."""
+    key, key_hash, prefix = generate_api_key()
+    await _save(
+        session,
+        ApiKey(application_id=application.id, key_hash=key_hash, prefix=prefix, **fields),
+    )
+    return key
+
+
+async def make_tenant(session: AsyncSession, **fields: Any) -> tuple[Application, dict[str, str]]:
+    """An application together with the headers that authenticate as it."""
+    application = await make_application(session, **fields)
+    key = await make_api_key(session, application)
+    return application, {"Authorization": f"Bearer {key}"}
 
 
 async def make_endpoint(session: AsyncSession, application: Application, **fields: Any) -> Endpoint:

@@ -1,0 +1,47 @@
+[project]
+name = "yizhan"
+version = "0.1.0"
+description = "Multi-tenant webhook delivery platform"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "aiokafka>=0.15.0",
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "fastapi>=0.168.3",
+    "httpx>=0.29.0",
+    "pydantic-settings>=2.16.4",
+    "redis>=8.2.1",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "uvicorn[standard]>=0.58.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8.3,<0.9.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.8",
+    "testcontainers[kafka,postgres,redis]>=4.15.0",
+]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["docs"]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+addopts = "--strict-markers"
+testpaths = ["tests"]
+markers = [
+    "unit: fast tests with no external services",
+    "integration: tests that need Docker (PostgreSQL, Kafka, Redis)",
+    "e2e: tests against the full compose stack",
+]

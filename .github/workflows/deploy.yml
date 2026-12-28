@@ -1,0 +1,56 @@
+name: Deploy
+
+# Setup is described in docs/runbooks/deploy-aws.md.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy)
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # Migrations run as part of `up`, through the one-shot `migrate` service.
+      # Caddy is recreated so that it picks up a changed Caddyfile.
+      - name: Update the server
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER_NAME: ${{ secrets.DEPLOY_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes "$USER_NAME@$HOST" bash -s -- "$GITHUB_SHA" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/yizhan
+          git fetch --tags origin
+          git checkout --detach "$1"
+          dc() { docker compose -f compose.yaml -f compose.prod.yaml "$@" </dev/null; }
+          dc up -d --build --wait
+          dc up -d --no-deps --force-recreate --wait caddy
+          REMOTE
+
+      - name: Smoke test
+        env:
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+          RECEIVER_URL: ${{ vars.SMOKE_RECEIVER_URL }}
+        run: ./scripts/smoke.sh "$PUBLIC_URL" "$RECEIVER_URL"

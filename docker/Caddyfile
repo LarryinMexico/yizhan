@@ -1,0 +1,13 @@
+# HTTPS in front of the API. For a public host name Caddy obtains and renews the
+# certificate by itself; ports 80 and 443 must be reachable.
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$SITE_HOST} {
+	# Caddy sets X-Forwarded-For to the address it sees and discards whatever the client
+	# sent, which is why the API may believe it (contracts section 11).
+	reverse_proxy api:8000
+}

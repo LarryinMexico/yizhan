@@ -1,0 +1,102 @@
+# Production overrides:
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d --build --wait
+#
+# The server's .env must set SITE_HOST and POSTGRES_PASSWORD. The password goes into a
+# URL, so generate it from letters and digits (for example `openssl rand -hex 24`).
+#
+# The worker is part of this stack: finish src/yizhan/delivery/worker.py before deploying.
+
+x-prod-env: &prod-env
+  DATABASE_URL: postgresql+asyncpg://yizhan:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/yizhan
+  ALLOW_INSECURE_ENDPOINTS: "false"
+  RATE_LIMIT_SIGNUPS_PER_HOUR: ${RATE_LIMIT_SIGNUPS_PER_HOUR:-5}
+  TRUSTED_PROXY_CIDRS: 172.30.0.2/32 # Caddy, and nothing else
+
+x-logging: &logging # container logs grow without bound unless rotated
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+# Long-running services restart after a crash or a reboot. The one-shot jobs
+# (kafka-init, migrate) must not: they would run again and again.
+x-service: &service
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  postgres:
+    <<: *service
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    mem_limit: 256m
+
+  redis:
+    <<: *service
+    ports: !reset []
+    mem_limit: 96m
+
+  kafka:
+    <<: *service
+    ports: !reset []
+    environment:
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+      KAFKA_LOG_RETENTION_HOURS: 72
+    healthcheck:
+      # The check starts its own JVM in this container; keep it small.
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx64m /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 30s
+    mem_limit: 900m
+
+  kafka-init:
+    logging: *logging
+    mem_limit: 384m
+
+  migrate:
+    logging: *logging
+    environment: *prod-env
+    mem_limit: 256m
+
+  api:
+    <<: *service
+    ports: !reset []
+    environment: *prod-env
+    mem_limit: 256m
+
+  worker:
+    <<: *service
+    profiles: !reset []
+    environment: *prod-env
+    mem_limit: 256m
+
+  scheduler:
+    <<: *service
+    environment: *prod-env
+    mem_limit: 192m
+
+  caddy:
+    <<: *service
+    image: caddy:2.11.9-alpine
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    environment:
+      SITE_HOST: ${SITE_HOST:?set SITE_HOST}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates; losing them risks the CA's rate limits
+      - caddy_config:/config
+    depends_on:
+      api: {condition: service_healthy}
+    networks:
+      default:
+        ipv4_address: 172.30.0.2
+    mem_limit: 96m
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          ip_range: 172.30.0.128/25 # other containers stay out of Caddy's address
+
+volumes:
+  caddy_data:
+  caddy_config:
